@@ -30,6 +30,12 @@ python -m http.server 8000
 
 Open `http://localhost:8000` in your browser. Camera access requires localhost or HTTPS.
 
+### On a phone
+
+Phones only allow camera access over HTTPS, so opening your computer's local address (`http://192.168.x.x:8000`) will not work. Host the folder on any static HTTPS host, such as GitHub Pages (**Settings → Pages → Deploy from a branch**), then open that link in Safari or Chrome and allow the camera.
+
+Prop the phone up so both hands are free. Landscape shows more of the camera's width, which leaves more room for fusing Red and Blue. Phones use MediaPipe's lighter hand model to keep tracking responsive.
+
 ## Gesture controls
 
 | Gesture | Action |

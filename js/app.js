@@ -1,5 +1,6 @@
 const video=document.querySelector('#video'),canvas=document.querySelector('#canvas'),ctx=canvas.getContext('2d'),stage=document.querySelector('#stage'),status=document.querySelector('#status'),start=document.querySelector('#start');
 const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+const mobile=matchMedia('(pointer:coarse)').matches;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function image(src){const i=new Image();i.onerror=()=>{status.textContent='Missing asset: '+src;console.error('Missing asset',src);};i.src="assets/"+src;return i;}
 function orbState(color,loop,summon){return {color,loop:image(loop),summon:image(summon),target:null,seen:0,armed:false,key:'',count:0,x:0,y:0,vx:0,vy:0,alpha:0,charge:0,particles:[],emit:0,heading:0,arcSeed:0,arcTime:0,wrist:null,missing:0,missSince:0};}
@@ -56,11 +57,11 @@ function fusionStep(matches,now){
    }else if(usable(q)&&!purple.fingerLock){
     purple.fingerLock=null;purple.aim=null;purple.palmSince=null;
     purple.target={...q,size:q.size*1.65};purple.seen=now;
-   }else if(now-purple.seen>220){clearFusion();}
+   }else if(now-purple.seen>lostMs()){clearFusion();}
   }else if(other?.mode==='finger'){
    owner=owner===red?blue:red;purple.fingerLock=other.name;purple.aim=null;purple.palmSince=null;
    purple.target={...other,size:other.size*1.65};purple.seen=now;
-  }else if(now-purple.seen>220){clearFusion();}
+  }else if(now-purple.seen>lostMs()){clearFusion();}
   return true;
  }
  if(near){
@@ -133,7 +134,7 @@ function purpleImpact(q){
 }
 
 function renderPurple(now,dt){
- if(!purple.target||(!mouse&&now-purple.seen>220)){purple.particles=[];gravityParticles=[];gravityEmit=0;return;}
+ if(!purple.target||(!mouse&&now-purple.seen>lostMs())){purple.particles=[];gravityParticles=[];gravityEmit=0;return;}
  const q=purple.target, ox=purple.x, oy=purple.y;
  const k=1-Math.exp(-dt*21), b=1-Math.exp(-dt*14);
  purple.x+=(q.x-purple.x)*k;purple.y+=(q.y-purple.y)*k;
@@ -163,6 +164,10 @@ function pose(lm){
 }
 let trackingInfo='Waiting for hand tracking…', lastResult=0;
 const LOST_MS=220, REACQUIRE_MS=650;
+// A slow phone can take longer than LOST_MS per tracker result, which would look like the hand vanishing
+// between frames, so the time limits stretch with the measured gap between results.
+let trackGap=0;
+const lostMs=()=>clamp(trackGap*2.5,LOST_MS,600);
 function assignHands(detections,now){
  const cost=(o,d)=>{
   const expected=d.label==='Left'?red:d.label==='Right'?blue:null;
@@ -199,7 +204,7 @@ function updateGesture(o,p,now){
 }
 function results(res){
  if(!running)return;
- const now=performance.now();lastResult=now;
+ const now=performance.now();if(lastResult)trackGap+=(Math.min(now-lastResult,600)-trackGap)*.2;lastResult=now;
  const detections=(res.multiHandLandmarks||[]).slice(0,2).map((lm,i)=>{
   const h=res.multiHandedness?.[i];
   return {label:h?.label||h?.classification?.[0]?.label,pose:(()=>{const p=pose(lm);const ids=p.mode==='finger'?[({Thumb:4,Index:8,Middle:12,Ring:16,Little:20})[p.name]]:[8,12,16,20];p.tips=ids.map(id=>({x:(1-lm[id].x)*canvas.width,y:lm[id].y*canvas.height}));p.fingers={};for(const [id,name] of [[4,'Thumb'],[8,'Index'],[12,'Middle'],[16,'Ring'],[20,'Little']]){const x=(1-lm[id].x)*canvas.width,y=lm[id].y*canvas.height,dx=(lm[id-1].x-lm[id].x)*canvas.width,dy=(lm[id].y-lm[id-1].y)*canvas.height,len=Math.hypot(dx,dy)||1;p.fingers[name]={x:x+dx/len*p.size*.13,y:y+dy/len*p.size*.13,dx:dx/len,dy:dy/len,z:lm[id].z-lm[0].z,size:p.size,mode:'finger',name};}return p;})(),wrist:{x:lm[0].x,y:lm[0].y,size:Math.hypot(lm[9].x-lm[0].x,lm[9].y-lm[0].y)}};
@@ -208,7 +213,7 @@ function results(res){
  const suppress=fusionStep(matches,now);
  for(const [o,d] of matches){
   found.add(o);const p=d.pose;
-  if(now-o.seen>LOST_MS){o.armed=false;o.fistReady=false;o.fingerLock=null;o.key='';o.count=0;o.aim=null;}
+  if(now-o.seen>lostMs()){o.armed=false;o.fistReady=false;o.fingerLock=null;o.key='';o.count=0;o.aim=null;}
   o.seen=now;o.wrist=d.wrist;o.missing=0;o.missSince=0;
   if(p.name===o.key)o.count++;else{o.key=p.name;o.count=1;}
   info.push((o===red?'Red':'Blue')+': '+p.name);
@@ -228,9 +233,32 @@ function results(res){
  }
  trackingInfo=info.length?info.join(' • '):'No hand detected — show your palm';
 }
+// Phones swap the video's width and height on rotation; effects still in flight use the old coordinates, so drop them.
+function syncCanvas(){
+ const w=video.videoWidth,h=video.videoHeight;
+ if(!w||!h||(canvas.width===w&&canvas.height===h))return;
+ canvas.width=w;canvas.height=h;
+ damage.length=shots.length=impacts.length=0;gravityParticles=[];
+ for(const o of [red,blue,purple]){o.particles=[];o.aim=null;}
+}
+video.addEventListener('resize',syncCanvas);
+// Playing is hands-free, so without a wake lock a phone would dim and lock mid-gesture.
+let wakeLock=null;
+async function keepAwake(token){
+ if(!navigator.wakeLock)return;
+ try{const lock=await navigator.wakeLock.request('screen');if(running&&token===generation){releaseWake();wakeLock=lock;}else lock.release().catch(()=>{});}catch(e){console.warn('Wake lock unavailable',e);}
+}
+function releaseWake(){wakeLock?.release().catch(()=>{});wakeLock=null;}
+// Phones can end the camera when the app is backgrounded or a call comes in.
+function cameraEnded(s){if(s===stream&&running&&document.visibilityState==='visible')stop();}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'||!running)return;
+ if(stream.getVideoTracks()[0]?.readyState!=='live'){stop();start.click();return;}
+ video.play().catch(()=>{});keepAwake(generation);
+});
 async function track(token){if(!running||token!==generation)return;try{if(video.readyState>=2)await hands.send({image:video});}catch(e){if(token===generation){stop();document.getElementById('error').textContent='Tracking error: '+e.message;}return;}if(running&&token===generation)requestAnimationFrame(()=>track(token));}
-function stop(){damage.length=0;clearFusion();shots.length=impacts.length=0;generation++;running=false;if(stream)stream.getTracks().forEach(t=>t.stop());video.srcObject=null;start.textContent='Start camera';start.disabled=false;start.hidden=false;orbs.forEach(reset);}
-start.onclick=async()=>{if(running){stop();status.textContent='Camera off';return;}orbs.forEach(reset);start.disabled=true;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Use localhost or HTTPS.');status.textContent='Loading camera…';stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960},height:{ideal:720}},audio:false});video.srcObject=stream;await video.play();canvas.width=video.videoWidth;canvas.height=video.videoHeight;if(!hands){hands=new Hands({locateFile:f=>CDN+f});hands.setOptions({maxNumHands:2,modelComplexity:1,selfieMode:false,minDetectionConfidence:.5,minTrackingConfidence:.4});hands.onResults(results);}lastResult=0;trackingInfo='Waiting for hand tracking…';running=true;start.disabled=false;start.hidden=true;document.getElementById('error').textContent='';track(++generation);}catch(e){stop();document.getElementById('error').textContent=e.message;}};
+function stop(){releaseWake();damage.length=0;clearFusion();shots.length=impacts.length=0;generation++;running=false;if(stream)stream.getTracks().forEach(t=>t.stop());video.srcObject=null;start.textContent='Start camera';start.disabled=false;start.hidden=false;orbs.forEach(reset);}
+start.onclick=async()=>{if(running){stop();status.textContent='Camera off';return;}orbs.forEach(reset);start.disabled=true;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera access needs an https:// address (or localhost).');status.textContent='Loading camera…';stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960},height:{ideal:720}},audio:false});const s=stream;s.getVideoTracks()[0].addEventListener('ended',()=>cameraEnded(s));video.srcObject=stream;await video.play();syncCanvas();if(!hands){hands=new Hands({locateFile:f=>CDN+f});hands.setOptions({maxNumHands:2,modelComplexity:mobile?0:1,selfieMode:false,minDetectionConfidence:.5,minTrackingConfidence:.4});hands.onResults(results);}lastResult=0;trackGap=0;trackingInfo='Waiting for hand tracking…';running=true;start.disabled=false;start.hidden=true;document.getElementById('error').textContent='';track(++generation);keepAwake(generation);}catch(e){stop();document.getElementById('error').textContent=e.message;}};
 function frame(img,i,size,a){if(!img.complete||!img.naturalWidth||a<=0)return;const w=img.naturalWidth/4,h=img.naturalHeight/3;ctx.save();ctx.globalAlpha*=a;ctx.drawImage(img,(i%4)*w,Math.floor(i/4)*h,w,h,-size/2,-size/2,size,size);ctx.restore();}
 function rgba(o,a){return `rgba(${o.color},${a})`;}
 function glow(o,r,power){ctx.save();ctx.globalCompositeOperation='screen';let g=ctx.createRadialGradient(o.x,o.y,0,o.x,o.y,r*3.6);g.addColorStop(0,rgba(o,.40*power));g.addColorStop(.35,rgba(o,.23*power));g.addColorStop(1,rgba(o,0));ctx.fillStyle=g;ctx.fillRect(o.x-r*3.6,o.y-r*3.6,r*7.2,r*7.2);ctx.restore();}
@@ -238,7 +266,7 @@ function lightning(o,r,t){
  const phase=Math.floor(t*12);for(let k=0;k<5;k++){const seed=phase*17+k*39+(o===red?0:181);const rand=n=>{const v=Math.sin(seed*12.9898+n*78.233)*43758.5453;return v-Math.floor(v);};if(rand(0)<.38)continue;const a=rand(1)*Math.PI*2,len=r*(.4+rand(2)*.65);let x=Math.cos(a)*r*.85,y=Math.sin(a)*r*.85;const points=[[x,y]];for(let j=1;j<=5;j++){const f=j/5,off=(rand(j+3)-.5)*r*.25;x=Math.cos(a)*(r*.85+len*f)-Math.sin(a)*off;y=Math.sin(a)*(r*.85+len*f)+Math.cos(a)*off;points.push([x,y]);}ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha*=.85*(1-(t*12%1));ctx.strokeStyle=rgba(o,.9);ctx.shadowColor=rgba(o,1);ctx.shadowBlur=16;ctx.lineWidth=3.8;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke();ctx.restore();}}
 function drawOrb(o,r,t,dt){const speed=Math.hypot(o.vx,o.vy),stretch=clamp(speed/950,0,1);if(speed>35){const a=Math.atan2(o.vy,o.vx);o.heading+=Math.atan2(Math.sin(a-o.heading),Math.cos(a-o.heading))*(1-Math.exp(-dt*12));}ctx.save();ctx.globalAlpha=o.alpha;ctx.translate(o.x,o.y);if(stretch>.03){ctx.save();ctx.rotate(o.heading);const g=ctx.createLinearGradient(-r*(1+stretch*2),0,r,0);g.addColorStop(0,rgba(o,0));g.addColorStop(1,rgba(o,.25*stretch));ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(-r*stretch,0,r*(1+stretch),r*.55,0,0,Math.PI*2);ctx.fill();ctx.restore();}ctx.save();ctx.rotate(o.heading);ctx.scale(1+stretch*.14,1-stretch*.07);ctx.rotate(-o.heading+t*.65);const size=r*3.2;if(o===purple){const f=o.charge*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}else if(o.charge<1.44){const f=o.charge/.12,i=Math.min(11,Math.floor(f));frame(o.summon,i,size,1);if(i<11)frame(o.summon,i+1,size,f%1);}else{const f=(o.charge-1.44)*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}ctx.restore();if(o!==purple&&o.charge>.28)lightning(o,r*Math.min(1,o.charge/1.44),t);ctx.restore();
  if(o.target&&o.alpha>.1){o.emit+=dt*(8+Math.min(speed,1000)*.035);while(o.emit>=1&&o.particles.length<120){o.emit--;let a=Math.random()*Math.PI*2,l=.2+Math.random()*.35;o.particles.push({x:o.x+Math.cos(a)*r*.8,y:o.y+Math.sin(a)*r*.8,vx:Math.cos(a)*45-o.vx*.45,vy:Math.sin(a)*45-o.vy*.45,life:l,max:l});}o.emit=Math.min(o.emit,1);}}
-function particles(o,dt){ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=rgba(o,1);ctx.shadowColor=rgba(o,1);ctx.shadowBlur=6;ctx.lineWidth=1.5;for(const p of o.particles){p.life-=dt;if(p.life<=0)continue;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.exp(-2*dt);p.vy*=Math.exp(-2*dt);ctx.globalAlpha=p.life/p.max;ctx.beginPath();if(o===purple){ctx.arc(p.x,p.y,1.4,0,Math.PI*2);ctx.fillStyle=rgba(o,1);ctx.fill();}else{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.035,p.y-p.vy*.035);ctx.stroke();}}ctx.restore();o.particles=o.particles.filter(p=>p.life>0);}
+function particles(o,dt){ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=rgba(o,1);ctx.shadowColor=rgba(o,1);ctx.shadowBlur=mobile?0:6;ctx.lineWidth=1.5;for(const p of o.particles){p.life-=dt;if(p.life<=0)continue;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.exp(-2*dt);p.vy*=Math.exp(-2*dt);ctx.globalAlpha=p.life/p.max;ctx.beginPath();if(o===purple){ctx.arc(p.x,p.y,1.4,0,Math.PI*2);ctx.fillStyle=rgba(o,1);ctx.fill();}else{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.035,p.y-p.vy*.035);ctx.stroke();}}ctx.restore();o.particles=o.particles.filter(p=>p.life>0);}
 
 const fxAssets=orbs.map((o,i)=>({shoot:image((i?'blue':'red')+'-shoot.png'),impact:image((i?'blue':'red')+'-impact.png')}));
 fxAssets.push({shoot:image("purple-shoot.png"),impact:image("purple-impact.png")});
@@ -246,7 +274,7 @@ const assetsFor=o=>fxAssets[o===purple?2:orbs.indexOf(o)];
 
 function flickDirection(previous,p,now){
  if(!previous||previous.name!==p.name)return null;
- const dt=(now-previous.time)/1000;if(dt<.012||dt>.18)return null;
+ const dt=(now-previous.time)/1000;if(dt<.012||dt>Math.max(.18,trackGap*.0015))return null;
  const vx=(p.x-previous.x)/dt,vy=(p.y-previous.y)/dt;
  const speed=Math.hypot(vx,vy), threshold=Math.max(620,p.size*5.5);
  const forward=(previous.z-p.z)/dt;
@@ -307,6 +335,6 @@ function renderFX(dt){
  for(let i=impacts.length-1;i>=0;i--){const q=impacts[i],a=assetsFor(q.o);q.age+=dt;if(q.o===purple){if(q.age>2.4)impacts.splice(i,1);else purpleImpact(q);continue;}if(q.age>.72){impacts.splice(i,1);continue;}const f=q.age/.72, size=q.r*(5+f*5);ctx.save();ctx.translate(q.x,q.y);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=Math.min(1,(1-f)*2);fxFrame(a.impact,Math.min(3,Math.floor(f*4)),size);ctx.strokeStyle=rgba(q.o,.65*(1-f));ctx.lineWidth=3*(1-f)+.5;ctx.beginPath();ctx.arc(0,0,q.r*(.5+f*5),0,Math.PI*2);ctx.stroke();for(const p of q.sparks){const r=p.v*q.age;ctx.fillStyle=rgba(q.o,1-f);ctx.fillRect(Math.cos(p.a)*r,Math.sin(p.a)*r,2.5,2.5);}ctx.restore();glow({...q,color:q.o.color},q.r*(2+f),1-f);}
 }
 
-let prev=performance.now();function animate(now){const dt=clamp((now-prev)/1000,.001,.05);prev=now;ctx.clearRect(0,0,canvas.width,canvas.height);renderDamage(dt);const active=[];for(const o of orbs){if(!mouse&&o.seen>0&&now-o.seen>LOST_MS){hide(o);o.armed=false;o.fistReady=false;o.fingerLock=null;o.aim=null;if(now-o.seen>REACQUIRE_MS){o.armed=false;o.wrist=null;o.count=0;o.key='';}}const visible=!!o.target&&(mouse||running);if(visible){if(o.alpha<.01){o.x=o.target.x;o.y=o.target.y;o.vx=o.vy=0;o.charge=0;}o.charge+=dt;const ox=o.x,oy=o.y,s=1-Math.exp(-dt*21);o.x+=(o.target.x-o.x)*s;o.y+=(o.target.y-o.y)*s;const b=1-Math.exp(-dt*14);o.vx+=((o.x-ox)/dt-o.vx)*b;o.vy+=((o.y-oy)/dt-o.vy)*b;o.alpha=Math.min(1,o.alpha+dt*7);const desired=clamp(o.target.size*.65,canvas.width*.03125,canvas.width*.09375);o.radius=(o.radius||desired)+(desired-(o.radius||desired))*(1-Math.exp(-dt*8));active.push((o===red?'Red':'Blue')+': '+o.target.name);}else{o.alpha=Math.max(0,o.alpha-dt*5);o.vx*=Math.exp(-dt*8);o.vy*=Math.exp(-dt*8);}if(o.alpha>0)glow(o,(o.radius||40)*Math.min(1,.15+o.charge/1.44),o.alpha*(.8+.2*Math.sin(now*.009)));}
+let prev=performance.now();function animate(now){const dt=clamp((now-prev)/1000,.001,.05);prev=now;ctx.clearRect(0,0,canvas.width,canvas.height);renderDamage(dt);const active=[];for(const o of orbs){if(!mouse&&o.seen>0&&now-o.seen>lostMs()){hide(o);o.armed=false;o.fistReady=false;o.fingerLock=null;o.aim=null;if(now-o.seen>REACQUIRE_MS){o.armed=false;o.wrist=null;o.count=0;o.key='';}}const visible=!!o.target&&(mouse||running);if(visible){if(o.alpha<.01){o.x=o.target.x;o.y=o.target.y;o.vx=o.vy=0;o.charge=0;}o.charge+=dt;const ox=o.x,oy=o.y,s=1-Math.exp(-dt*21);o.x+=(o.target.x-o.x)*s;o.y+=(o.target.y-o.y)*s;const b=1-Math.exp(-dt*14);o.vx+=((o.x-ox)/dt-o.vx)*b;o.vy+=((o.y-oy)/dt-o.vy)*b;o.alpha=Math.min(1,o.alpha+dt*7);const desired=clamp(o.target.size*.65,canvas.width*.03125,canvas.width*.09375);o.radius=(o.radius||desired)+(desired-(o.radius||desired))*(1-Math.exp(-dt*8));active.push((o===red?'Red':'Blue')+': '+o.target.name);}else{o.alpha=Math.max(0,o.alpha-dt*5);o.vx*=Math.exp(-dt*8);o.vy*=Math.exp(-dt*8);}if(o.alpha>0)glow(o,(o.radius||40)*Math.min(1,.15+o.charge/1.44),o.alpha*(.8+.2*Math.sin(now*.009)));}
  for(const o of orbs){particles(o,dt);if(o.alpha>0)drawOrb(o,(o.radius||40)*(1+.018*Math.sin(now*.009)),now/1000,dt);}if(running&&!purple.target)status.textContent=active.join(' • ')||(lastResult&&now-lastResult<3000?trackingInfo+' — close fist then open palm to summon':'Loading hand tracking…');renderPurple(now,dt);renderFX(dt);requestAnimationFrame(animate);}requestAnimationFrame(animate);
-window.addEventListener('load',()=>start.click(),{once:true});
+start.click();

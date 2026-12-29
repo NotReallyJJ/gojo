@@ -6,6 +6,8 @@ A browser-based, anime-inspired augmented reality experiment that brings gesture
 
 - Real-time two-hand tracking using MediaPipe Hands.
 - Intentional energy summoning through a closed-fist-to-open-palm gesture.
+- Three sorcerers with their own moves and domains: Gojo, Naoya and Yuta.
+- Synthesised sound effects with no audio files.
 - Fingertip tracking and directional projectile release.
 - Red and Blue fusion into a larger Hollow Purple orb.
 - Animated sprite sheets, dynamic lighting, branching lightning and particle effects.
@@ -34,21 +36,22 @@ Open `http://localhost:8000` in your browser. Camera access requires localhost o
 
 Phones only allow camera access over HTTPS, so opening your computer's local address (`http://192.168.x.x:8000`) will not work. Host the folder on any static HTTPS host, such as GitHub Pages (**Settings → Pages → Deploy from a branch**), then open that link in Safari or Chrome and allow the camera.
 
-Prop the phone up so both hands are free. Landscape shows more of the camera's width, which leaves more room for fusing Red and Blue. Phones use MediaPipe's lighter hand model to keep tracking responsive.
+Prop the phone up so both hands are free. Landscape shows more of the camera's width, which leaves more room for fusing Red and Blue. Phones start with MediaPipe's lighter hand model and move up to the accurate one if they are fast enough.
 
 ## Gesture controls
 
-| Gesture | Action |
-| --- | --- |
-| Close fist, then open right palm | Summon Red |
-| Close fist, then open left palm | Summon Blue |
-| Extend a single finger | Transfer energy to its tip |
-| Extend another finger | Switch fingertip focus |
-| Quickly flick the active fingertip | Launch the energy projectile |
-| Bring Red and Blue fingertips together | Generate Hollow Purple |
-| Close fist | Dismiss held Red or Blue energy |
+Every sorcerer uses the same gestures. Switch between them with the button in the bottom left.
 
-Hollow Purple expands from the original orb size rather than starting as a tiny spark. Once a fingertip is selected, the tracking logic avoids automatically switching back to the palm.
+| Gesture | Gojo | Naoya | Yuta |
+| --- | --- | --- | --- |
+| Close fist, then open palm | Red (right), Blue (left) | Film frames that trail your hand | Cursed energy |
+| Extend a single finger | Move the orb to its tip | Move the frames to its tip | Draw a katana |
+| Quickly flick that finger | Launch it | Freeze part of the scene, then shatter it | Throw a slash |
+| Bring both hands' fingertips together | Hollow Purple | 24 frames: flick to freeze the whole screen | Rika and Pure Love: flick to fire the beam |
+| Cross index and middle fingers and hold, or press **Domain** | Infinite Void | Time Cell Moon Palace | Authentic Mutual Love |
+| Close fist | Dismiss held energy | Dismiss | Dismiss |
+
+Shots are 1.5 times larger inside a domain. Sound starts after your first tap or key press, because browsers block it until then.
 
 ## Project structure
 
@@ -58,7 +61,10 @@ Hollow-Purple/
 ├── css/
 │   └── style.css
 ├── js/
-│   └── app.js
+│   ├── app.js
+│   ├── casters.js
+│   ├── domain.js
+│   └── sound.js
 ├── assets/
 │   ├── loop.png
 │   ├── summoning.png

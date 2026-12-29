@@ -7,4 +7,10 @@ canvas{pointer-events:none}
 #start{position:fixed;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #ffffff45;border-radius:12px;background:#20152e;color:white;padding:14px 24px;font:inherit;cursor:pointer}
 #start[hidden]{display:none}
 #error{position:fixed;z-index:3;left:5%;right:5%;bottom:calc(8% + env(safe-area-inset-bottom));text-align:center;color:#ffd4d4;pointer-events:none}
-
+.hud{position:fixed;z-index:2;min-height:44px;border:0;border-radius:12px;background:#08060dcc;color:white;padding:0 16px;font:inherit;cursor:pointer}
+.hud[hidden]{display:none}
+.hud:disabled{opacity:.45;cursor:default}
+#sound{top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left))}
+#caster,#domain{bottom:calc(16px + env(safe-area-inset-bottom))}
+#caster{left:calc(12px + env(safe-area-inset-left))}
+#domain{right:calc(12px + env(safe-area-inset-right))}

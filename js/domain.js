@@ -107,11 +107,17 @@ function renderDomain(dt,now){
  ctx.restore();
  ctx.save();
  if(t<1.1){ctx.globalAlpha=1-t/1.1;ctx.strokeStyle=d.ring;ctx.lineWidth=3+14*(1-t/1.1);ctx.beginPath();ctx.arc(domain.x,domain.y,Math.max(1,reach*open),0,Math.PI*2);ctx.stroke();}
- // Titles: the name of the technique, then this domain's own name.
+ ctx.restore();
+}
+// The name of the technique, then this domain's own name. Drawn last, so orbs never cover it.
+function renderDomainTitle(){
+ if(!domainActive())return;
+ const t=domain.age,d=domains[domain.who],v=onScreen(),m=Math.min(v.w,v.h);
+ ctx.save();
  const title=(jp,en,from,to)=>{
   const a=Math.min(clamp((t-from)/.25,0,1),clamp((to-t)/.4,0,1));if(a<=0)return;
   const px=m*.15,x=v.x+v.w/2,y=v.y+v.h*d.title;ctx.globalAlpha=a;ctx.textAlign='center';ctx.fillStyle='#fff';ctx.shadowColor=d.glow;ctx.shadowBlur=24;
-  ctx.font=`700 ${px}px 'Dela Gothic One','Hiragino Mincho ProN','Yu Mincho','Noto Serif CJK JP','Noto Serif JP',serif`;ctx.fillText(jp,x,y,v.w*.92);
+  ctx.font=`800 ${px}px 'Shippori Mincho','Hiragino Mincho ProN','Yu Mincho','Noto Serif CJK JP','Noto Serif JP',serif`;ctx.fillText(jp,x,y,v.w*.92);
   ctx.shadowBlur=8;ctx.font=`700 ${px*.36}px 'Zen Kaku Gothic New',system-ui,sans-serif`;ctx.fillText(en,x,y+px*.62,v.w*.92);
  };
  title('領域展開','Domain Expansion',.15,1.9);title(d.jp,d.en,2,4.4);

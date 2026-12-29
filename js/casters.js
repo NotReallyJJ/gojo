@@ -61,7 +61,7 @@ function naoyaHeld(o,r,t,dt){
  for(let i=tr.length-1;i>=0;i--){const q=tr[i],side=i%2?-1:1;filmFrame(q.img,q.x+side*i*r*.24,q.y-i*r*.1,w*(1-i*.05),h*(1-i*.05),side*i*.07+Math.sin(t*2+i)*.02,o.alpha*(1-i/7),o.color);}
  if(big){// Projection Sorcery divides one second into 24 frames, all decided in advance: this counts them off.
   const n=Math.min(24,1+Math.floor(o.charge/1.44*24));ctx.save();ctx.textAlign='center';ctx.fillStyle='#fff';ctx.shadowColor='#000';ctx.shadowBlur=8;
-  ctx.font=`700 ${r*.62}px 'Dela Gothic One',system-ui,sans-serif`;ctx.fillText(n+'/24',o.x,o.y+h/2-r*.18);ctx.restore();}
+  ctx.font=`700 ${r*.62}px 'Zen Kaku Gothic New',system-ui,sans-serif`;ctx.fillText(n+'/24',o.x,o.y+h/2-r*.18);ctx.restore();}
 }
 function naoyaShot(s){
  s.img||=snapshot(s.x-s.r,s.y-s.r*1.25,s.r*2,s.r*2.5,.7);
@@ -172,9 +172,9 @@ function rikaBehind(o,r){
 function onScreen(){const W=canvas.width,H=canvas.height,k=Math.max(stage.clientWidth/W,stage.clientHeight/H)||1,w=Math.min(W,stage.clientWidth/k),h=Math.min(H,stage.clientHeight/k);return {x:(W-w)/2,y:(H-h)/2,w,h};}
 // Name card shown when you switch sorcerer.
 function renderCard(dt){
- if(cardAge>2.2)return;
+ if(cardAge>2.2||domainActive())return;
  cardAge+=dt;const v=onScreen(),a=Math.min(clamp(cardAge/.2,0,1),clamp((2.2-cardAge)/.5,0,1)),px=Math.min(v.w,v.h)*.085,x=v.x+v.w/2,y=v.y+v.h*.24;
  ctx.save();ctx.globalAlpha=a;ctx.textAlign='center';ctx.shadowColor='rgba(0,0,0,.9)';ctx.shadowBlur=16;
- ctx.fillStyle='#fff';ctx.font=`700 ${px}px 'Dela Gothic One',system-ui,sans-serif`;ctx.fillText(cast().title,x,y,v.w*.9);
+ ctx.fillStyle='#fff';ctx.font=`700 ${px}px 'Zen Kaku Gothic New',system-ui,sans-serif`;ctx.fillText(cast().title,x,y,v.w*.9);
  ctx.fillStyle=`rgb(${cast().colors.red})`;ctx.font=`700 ${px*.55}px 'Zen Kaku Gothic New',system-ui,sans-serif`;ctx.fillText(cast().technique,x,y+px*.85,v.w*.9);ctx.restore();
 }

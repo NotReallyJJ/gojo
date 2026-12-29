@@ -10,7 +10,8 @@ function crossedSign(lm,extended){
  if(k<16)return false;
  // Tip spacing measured along the knuckle line: about 1 for straight fingers, more for a peace sign, below 0 when crossed.
  const spread=((lm[12].x-lm[8].x)*W*kx+(lm[12].y-lm[8].y)*H*ky)/k;
- return spread<.4;
+ // The Solver holds two fingers side by side for its purple ball, so there they must really cross.
+ return spread<(caster==='solver'?0:.4);
 }
 function expandDomain(x,y,now){
  if(domainActive()||now<domain.readyAt)return false;
@@ -91,7 +92,8 @@ function mutualLove(v,m,open,out,dt,t){
 const domains={
  gojo:{jp:'無量空処',en:'Infinite Void',dark:'#03030c',title:.75,draw:infiniteVoid,ring:'#dfe8ff',glow:'#6f8cff'},
  naoya:{jp:'時胞月宮殿',en:'Time Cell Moon Palace',dark:'#04100f',title:.75,draw:moonPalace,ring:'#f3e7b4',glow:'#4fc9ae'},
- yuta:{jp:'真贋相愛',en:'Authentic Mutual Love',dark:'#12040e',title:.42,draw:mutualLove,ring:'#ffd9ec',glow:'#ff4fa8'}
+ yuta:{jp:'真贋相愛',en:'Authentic Mutual Love',dark:'#12040e',title:.42,draw:mutualLove,ring:'#ffd9ec',glow:'#ff4fa8'},
+ solver:{jp:'[NULL]',en:'Absolute Solver',dark:'#05020c',title:.76,draw:singularity,ring:'#fff3a0',glow:'#b028f0'}
 };
 // Draws behind the orbs and shots, over the camera.
 function renderDomain(dt,now){

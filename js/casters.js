@@ -9,7 +9,10 @@ const casters={
   tone:{core:'90,200,175',deep:'40,120,110',light:'240,215,140',pale:'255,252,235',smoke:'40,70,65',shade:'10,30,30'}},
  yuta:{name:'Yuta',title:'Yuta Okkotsu',technique:'Copy and Rika',labels:{red:'Right blade',blue:'Left blade',purple:'Pure Love'},
   colors:{red:'255,95,175',blue:'255,150,215',purple:'255,120,195'},
-  tone:{core:'255,60,150',deep:'215,40,130',light:'255,150,205',pale:'255,235,246',smoke:'120,35,80',shade:'50,6,30'}}
+  tone:{core:'255,60,150',deep:'215,40,130',light:'255,150,205',pale:'255,235,246',smoke:'120,35,80',shade:'50,6,30'}},
+ solver:{name:'Solver',title:'Absolute Solver',technique:'[NULL] and Hollow Purple',labels:{red:'Solver',blue:'Purple',purple:'Hollow [NULL]'},
+  colors:{red:'255,232,74',blue:'176,40,240',purple:'190,90,255'},
+  tone:{core:'157,45,255',deep:'117,30,240',light:'213,132,255',pale:'247,224,255',smoke:'85,32,125',shade:'35,8,60'}}
 };
 let caster='gojo',cardAge=9;
 try{const saved=localStorage.getItem('hollow-purple-caster');if(casters[saved])caster=saved;}catch{}
@@ -17,7 +20,7 @@ const cast=who=>casters[who||caster];
 function setCaster(who){
  if(!casters[who])return;
  caster=who;try{localStorage.setItem('hollow-purple-caster',who);}catch{}
- clearFusion();for(const o of [red,blue,purple]){reset(o);o.color=cast().colors[kindOf(o)];o.trail=null;}
+ clearFusion();for(const o of [red,blue,purple]){reset(o);o.color=cast().colors[kindOf(o)];o.trail=null;o.solver=null;}
  domain.held=0;cardAge=0;
 }
 function nextCaster(){const all=Object.keys(casters);setCaster(all[(all.indexOf(caster)+1)%all.length]);}

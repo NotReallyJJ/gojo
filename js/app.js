@@ -27,14 +27,14 @@ function tipPair(a,b){
 }
 function fusionStep(matches,now){
  const a=matches.find(([o])=>o===red)?.[1].pose,b=matches.find(([o])=>o===blue)?.[1].pose;
- const pair=tipPair(a,b), scale=Math.max(25,((a?.size||0)+(b?.size||0))/2);
+ const pair=isSolver()?red.target&&blue.target&&{d:Math.hypot(red.target.x-blue.target.x,red.target.y-blue.target.y),x:(red.target.x+blue.target.x)/2,y:(red.target.y+blue.target.y)/2}:tipPair(a,b), scale=Math.max(25,((a?.size||0)+(b?.size||0))/2);
  const ready=red.armed&&blue.armed&&!red.locked&&!blue.locked;
- const valid=a&&b&&a.mode!=='fist'&&b.mode!=='fist';
+ const valid=a&&b&&(isSolver()?isNull(red)&&blue.charge>1.1:a.mode!=='fist'&&b.mode!=='fist');
  const guard=valid&&ready&&pair&&pair.d<Math.max(65,scale*1.7);
- const near=guard&&pair.d<Math.max(30,scale*.55);
+ const near=guard&&pair.d<(isSolver()?Math.max(60,scale*1.05):Math.max(30,scale*.55));
  if(blocked){
   let q=owner===red?a:b,other=owner===red?b:a;
-  const usable=p=>p&&p.mode!=='fist';
+  const usable=p=>p&&(isSolver()||p.mode!=='fist');
   if(!usable(q)&&other?.mode==='finger'&&(!q||!purple.fingerLock||now-purple.seen>100)){
    owner=owner===red?blue:red;q=other;purple.fingerLock=null;purple.aim=null;purple.palmSince=null;
   }
@@ -150,12 +150,12 @@ function renderPurple(now,dt){
  purple.charge+=dt;
  const finalRadius=clamp(q.size*.65,canvas.width*.052,canvas.width*.155);
  const r=purpleGrowthRadius(purple.startRadius||finalRadius/1.65,finalRadius,purple.charge);
- purple.radius=r; if(caster==='yuta')rikaBehind(purple,r);if(caster!=='naoya'){purpleAir(purple,r,now/1000); gravityField(purple,r,now/1000,dt);}glow(purple,r,.95);particles(purple,dt);
+ purple.radius=r; if(caster==='yuta')rikaBehind(purple,r);if(caster!=='naoya'&&!isSolver()){purpleAir(purple,r,now/1000); gravityField(purple,r,now/1000,dt);}glow(purple,r,.95);particles(purple,dt);
  drawOrb(purple,r*(1+.018*Math.sin(now*.009)),now/1000,dt);
  status.textContent=cast().labels.purple+' • '+(purple.charge<1.44?'Summoning':q.name);
 }
 let hands,stream,running=false,mouse=false,generation=0;
-function reset(o){o.fistReady=false;o.fingerLock=null;o.aim=null;o.locked=false;o.cooldown=0;o.target=null;o.armed=false;o.count=0;o.key='';o.seen=0;o.alpha=0;o.charge=0;o.particles=[];o.vx=o.vy=0;o.wrist=null;o.emit=0;} 
+function reset(o){o.fistReady=false;o.fingerLock=null;o.aim=null;o.locked=false;o.cooldown=0;o.target=null;o.armed=false;o.count=0;o.key='';o.seen=0;o.solver=null;o.hand=null;o.alpha=0;o.charge=0;o.particles=[];o.vx=o.vy=0;o.wrist=null;o.emit=0;} 
 function pose(lm){
  const pt=p=>({x:(1-p.x)*canvas.width,y:p.y*canvas.height});
  const d=(a,b)=>Math.hypot((a.x-b.x)*canvas.width,(a.y-b.y)*canvas.height,((a.z||0)-(b.z||0))*canvas.width);
@@ -168,7 +168,7 @@ function pose(lm){
  const size=Math.hypot(knuckles.x-pts[0].x,knuckles.y-pts[0].y);
  if(extended.length>=3)return {...center,size,mode:'palm',name:'Palm'};
  if(extended.length===1||(!extended.length&&thumb)){const id=extended[0]||4,p=pt(lm[id]),j=pt(lm[id-1]),dx=p.x-j.x,dy=p.y-j.y,len=Math.hypot(dx,dy)||1;return {x:p.x+dx/len*size*.13,y:p.y+dy/len*size*.13,size,dx:dx/len,dy:dy/len,z:lm[id].z-lm[0].z,mode:'finger',name:({4:'Thumb',8:'Index',12:'Middle',16:'Ring',20:'Little'})[id]};}
- return {...center,mode:!extended.length&&!thumb?'fist':'transition',name:!extended.length&&!thumb?'Fist':'Transition',size,sign:crossedSign(lm,extended)};
+ return {...center,mode:!extended.length&&!thumb?'fist':'transition',name:!extended.length&&!thumb?'Fist':'Transition',size,two:extended.length===2&&extended[0]===8&&extended[1]===12,sign:crossedSign(lm,extended)};
 }
 let trackingInfo='Waiting for hand tracking…', lastResult=0;
 // How long an orb survives while its hand is briefly out of sight (motion blur, a turned wrist, a missed frame).
@@ -189,18 +189,21 @@ function assignHands(detections,now){
  if(detections.length===1){const d=detections[0];return [[cost(red,d)<=cost(blue,d)?red:blue,d]];}
  return [];
 }
-function hide(o){o.target=null;o.alpha=0;o.charge=0;o.particles=[];o.emit=0;o.vx=o.vy=0;}
+function hide(o){o.target=null;o.solver=null;o.alpha=0;o.charge=0;o.particles=[];o.emit=0;o.vx=o.vy=0;}
 function lockedTarget(o,p){
+ if(isSolver()){const q=solverTarget(o,p);if(q)return q;}
  if(p.mode==='finger'){o.fingerLock=p.name;return p;}
  if(o.fingerLock)return p.fingers?.[o.fingerLock]||null;
  return p.mode==='palm'?p:null;
 }
 function updateGesture(o,p,now){
+ if(isSolver()&&o===red&&o.armed&&p.mode==='fist'){o.aim=null;o.target=lockedTarget(o,p);return;}// closes into [NULL]
  if(p.mode==='fist'){
   if(o.count>=3){o.fistReady=true;o.armed=false;o.locked=false;o.fingerLock=null;o.aim=null;hide(o);}
   return;
  }
  if(!o.armed){
+  if(isSolver()&&o===blue&&p.pair&&o.count>=4){o.armed=true;o.locked=false;o.fistReady=false;o.target=lockedTarget(o,p);sound.summon('blue',caster);return;}
   if(p.mode==='palm'&&o.fistReady&&o.count>=2){o.fistReady=false;o.locked=false;o.fingerLock=null;o.aim=null;o.armed=true;o.target=p;sound.summon(kindOf(o),caster);}
   else if(p.mode==='finger'&&o.count>=2)o.fistReady=false;
   return;
@@ -234,6 +237,9 @@ function readPose(lm){
   const x=(1-lm[id].x)*canvas.width,y=lm[id].y*canvas.height,dx=(lm[id-1].x-lm[id].x)*canvas.width,dy=(lm[id].y-lm[id-1].y)*canvas.height,len=Math.hypot(dx,dy)||1;
   p.fingers[name]={x:x+dx/len*p.size*.13,y:y+dy/len*p.size*.13,dx:dx/len,dy:dy/len,z:lm[id].z-lm[0].z,size:p.size,mode:'finger',name};
  }
+ // For the Solver: the palm itself, which way the hand points, where the fingers reach, and the spot between two raised fingers.
+ const W=canvas.width,H=canvas.height,at=ids=>ids.reduce((a,i)=>({x:a.x+(1-lm[i].x)*W/ids.length,y:a.y+lm[i].y*H/ids.length}),{x:0,y:0}),base=at([0]),knuckles=at([5,9,13,17]);
+ p.palm=at([0,5,9,13,17]);p.roll=Math.atan2(knuckles.y-base.y,knuckles.x-base.x);p.reach=at([4,8,12]);p.pair=p.two&&!p.sign?at([8,12]):null;
  return p;
 }
 function results(res){
@@ -247,7 +253,8 @@ function results(res){
  for(const [o,d] of matches){
   d.pose=readPose(smooth(o,d.lm,now));
   // A closed fist often leaves the thumb out. Only a hand already holding energy can use the thumb as a fingertip.
-  if(!o.armed&&!blocked&&d.pose.name==='Thumb')Object.assign(d.pose,{mode:'fist',name:'Fist'});
+  if(!blocked&&(!o.armed||isSolver()&&o===red)&&d.pose.name==='Thumb')Object.assign(d.pose,{mode:'fist',name:'Fist'});
+  o.hand=d.pose;
  }
  watchDomainSign(matches.find(([,d])=>d.pose.sign)?.[1].pose||null,now);
  const suppress=fusionStep(matches,now);
@@ -315,7 +322,7 @@ function rgba(o,a){return `rgba(${o.color},${a})`;}
 function glow(o,r,power){ctx.save();ctx.globalCompositeOperation='screen';let g=ctx.createRadialGradient(o.x,o.y,0,o.x,o.y,r*3.6);g.addColorStop(0,rgba(o,.40*power));g.addColorStop(.35,rgba(o,.23*power));g.addColorStop(1,rgba(o,0));ctx.fillStyle=g;ctx.fillRect(o.x-r*3.6,o.y-r*3.6,r*7.2,r*7.2);ctx.restore();}
 function lightning(o,r,t){
  const phase=Math.floor(t*12);for(let k=0;k<5;k++){const seed=phase*17+k*39+(o===red?0:181);const rand=n=>{const v=Math.sin(seed*12.9898+n*78.233)*43758.5453;return v-Math.floor(v);};if(rand(0)<.38)continue;const a=rand(1)*Math.PI*2,len=r*(.4+rand(2)*.65);let x=Math.cos(a)*r*.85,y=Math.sin(a)*r*.85;const points=[[x,y]];for(let j=1;j<=5;j++){const f=j/5,off=(rand(j+3)-.5)*r*.25;x=Math.cos(a)*(r*.85+len*f)-Math.sin(a)*off;y=Math.sin(a)*(r*.85+len*f)+Math.cos(a)*off;points.push([x,y]);}ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha*=.85*(1-(t*12%1));ctx.strokeStyle=rgba(o,.9);ctx.shadowColor=rgba(o,1);ctx.shadowBlur=16;ctx.lineWidth=3.8;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke();ctx.restore();}}
-function drawOrb(o,r,t,dt){const speed=Math.hypot(o.vx,o.vy),stretch=clamp(speed/950,0,1);if(speed>35){const a=Math.atan2(o.vy,o.vx);o.heading+=Math.atan2(Math.sin(a-o.heading),Math.cos(a-o.heading))*(1-Math.exp(-dt*12));}if(caster==='naoya')naoyaHeld(o,r,t,dt);else if(!(caster==='yuta'&&o!==purple&&yutaHeld(o,r))){if(o.target?.mode!=='finger')o.drawn=0;ctx.save();ctx.globalAlpha=o.alpha;ctx.translate(o.x,o.y);if(stretch>.03){ctx.save();ctx.rotate(o.heading);const g=ctx.createLinearGradient(-r*(1+stretch*2),0,r,0);g.addColorStop(0,rgba(o,0));g.addColorStop(1,rgba(o,.25*stretch));ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(-r*stretch,0,r*(1+stretch),r*.55,0,0,Math.PI*2);ctx.fill();ctx.restore();}ctx.save();ctx.rotate(o.heading);ctx.scale(1+stretch*.14,1-stretch*.07);ctx.rotate(-o.heading+t*.65);const size=r*3.2;if(o===purple){const f=o.charge*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}else if(o.charge<1.44){const f=o.charge/.12,i=Math.min(11,Math.floor(f));frame(o.summon,i,size,1);if(i<11)frame(o.summon,i+1,size,f%1);}else{const f=(o.charge-1.44)*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}ctx.restore();if(o!==purple&&o.charge>.28)lightning(o,r*Math.min(1,o.charge/1.44),t);ctx.restore();}
+function drawOrb(o,r,t,dt){const speed=Math.hypot(o.vx,o.vy),stretch=clamp(speed/950,0,1);if(speed>35){const a=Math.atan2(o.vy,o.vx);o.heading+=Math.atan2(Math.sin(a-o.heading),Math.cos(a-o.heading))*(1-Math.exp(-dt*12));}if(caster==='naoya')naoyaHeld(o,r,t,dt);else if(isSolver())solverHeld(o,r,t,dt);else if(!(caster==='yuta'&&o!==purple&&yutaHeld(o,r))){if(o.target?.mode!=='finger')o.drawn=0;ctx.save();ctx.globalAlpha=o.alpha;ctx.translate(o.x,o.y);if(stretch>.03){ctx.save();ctx.rotate(o.heading);const g=ctx.createLinearGradient(-r*(1+stretch*2),0,r,0);g.addColorStop(0,rgba(o,0));g.addColorStop(1,rgba(o,.25*stretch));ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(-r*stretch,0,r*(1+stretch),r*.55,0,0,Math.PI*2);ctx.fill();ctx.restore();}ctx.save();ctx.rotate(o.heading);ctx.scale(1+stretch*.14,1-stretch*.07);ctx.rotate(-o.heading+t*.65);const size=r*3.2;if(o===purple){const f=o.charge*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}else if(o.charge<1.44){const f=o.charge/.12,i=Math.min(11,Math.floor(f));frame(o.summon,i,size,1);if(i<11)frame(o.summon,i+1,size,f%1);}else{const f=(o.charge-1.44)*12,i=Math.floor(f)%12;frame(o.loop,i,size,1);frame(o.loop,(i+1)%12,size,f%1);}ctx.restore();if(o!==purple&&o.charge>.28)lightning(o,r*Math.min(1,o.charge/1.44),t);ctx.restore();}
  if(o.target&&o.alpha>.1){o.emit+=dt*(8+Math.min(speed,1000)*.035);while(o.emit>=1&&o.particles.length<120){o.emit--;let a=Math.random()*Math.PI*2,l=.2+Math.random()*.35;o.particles.push({x:o.x+Math.cos(a)*r*.8,y:o.y+Math.sin(a)*r*.8,vx:Math.cos(a)*45-o.vx*.45,vy:Math.sin(a)*45-o.vy*.45,life:l,max:l});}o.emit=Math.min(o.emit,1);}}
 function particles(o,dt){ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=rgba(o,1);ctx.shadowColor=rgba(o,1);ctx.shadowBlur=mobile?0:6;ctx.lineWidth=1.5;for(const p of o.particles){p.life-=dt;if(p.life<=0)continue;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.exp(-2*dt);p.vy*=Math.exp(-2*dt);ctx.globalAlpha=p.life/p.max;ctx.beginPath();if(o===purple){ctx.arc(p.x,p.y,1.4,0,Math.PI*2);ctx.fillStyle=rgba(o,1);ctx.fill();}else{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.035,p.y-p.vy*.035);ctx.stroke();}}ctx.restore();o.particles=o.particles.filter(p=>p.life>0);}
 
@@ -375,17 +382,17 @@ function renderDamage(dt){
 
 function impact(s){
  sound.impact(kindOf(s.o),s.who);
- if(envEnabled.checked&&s.who!=='naoya')makeDamage(s);
+ if(envEnabled.checked&&s.who!=='naoya'&&!(s.who==='solver'&&s.o!==blue))makeDamage(s);
  impacts.push({o:s.o,who:s.who,ox:s.ox,oy:s.oy,x:clamp(s.x,0,canvas.width),y:clamp(s.y,0,canvas.height),r:s.r,age:0,sparks:Array.from({length:s.o===purple?72:28},(_,i)=>{let a=i*2.39996;return {a,v:90+Math.random()*330};})});if(impacts.length>16)impacts.shift();
 }
 function stepShot(s,dt,w,h){s.age+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;const k=Math.max(stage.clientWidth/w,stage.clientHeight/h)||1;const mx=Math.max(0,(w-stage.clientWidth/k)/2),my=Math.max(0,(h-stage.clientHeight/k)/2);const hit=s.front?s.age>=.28:s.x<=mx+12||s.x>=w-mx-12||s.y<=my+12||s.y>=h-my-12||s.age>1.5;if(hit){s.x=clamp(s.x,mx+12,w-mx-12);s.y=clamp(s.y,my+12,h-my-12);}return hit;}
 function fxFrame(img,i,size){if(img.complete===false||!(img.naturalWidth||img.width))return;ctx.drawImage(img,i*256,0,256,256,-size/2,-size/2,size,size);}
 function renderFX(dt){
  for(let i=shots.length-1;i>=0;i--){const s=shots[i],a=assetsFor(s.o);if(stepShot(s,dt,canvas.width,canvas.height)){impact(s);shots.splice(i,1);continue;}
- if(s.who==='naoya'){naoyaShot(s);continue;}if(s.who==='yuta'){yutaShot(s);continue;}
+ if(s.who==='naoya'){naoyaShot(s);continue;}if(s.who==='solver'){solverShot(s,performance.now());continue;}if(s.who==='yuta'){yutaShot(s);continue;}
  if(s.o===purple)purpleAir(s,s.r,performance.now()/1000,true);
  ctx.save();ctx.translate(s.x,s.y);ctx.rotate(Math.atan2(s.vy,s.vx));const size=s.r*3.8*(s.front?1+s.age*4:1);ctx.globalCompositeOperation='lighter';fxFrame(a.shoot,Math.min(3,Math.floor(s.age*15)),size);ctx.restore();glow({...s,color:cast(s.who).colors[kindOf(s.o)]},s.r,0.8);}
- for(let i=impacts.length-1;i>=0;i--){const q=impacts[i],a=assetsFor(q.o);q.age+=dt;if(q.who==='naoya'){if(q.age>HOLD+BREAK)impacts.splice(i,1);else naoyaImpact(q);continue;}if(q.o===purple){if(q.age>2.4)impacts.splice(i,1);else{if(q.who==='yuta'&&q.age<.9)pureLove(q,1-q.age/.9);purpleImpact(q);}continue;}if(q.age>.72){impacts.splice(i,1);continue;}const f=q.age/.72, size=q.r*(5+f*5);ctx.save();ctx.translate(q.x,q.y);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=Math.min(1,(1-f)*2);const tint={color:cast(q.who).colors[kindOf(q.o)]};fxFrame(skin(a.impact,q.who),Math.min(3,Math.floor(f*4)),size);ctx.strokeStyle=rgba(tint,.65*(1-f));ctx.lineWidth=3*(1-f)+.5;ctx.beginPath();ctx.arc(0,0,q.r*(.5+f*5),0,Math.PI*2);ctx.stroke();for(const p of q.sparks){const r=p.v*q.age;ctx.fillStyle=rgba(tint,1-f);ctx.fillRect(Math.cos(p.a)*r,Math.sin(p.a)*r,2.5,2.5);}ctx.restore();glow({...q,color:tint.color},q.r*(2+f),1-f);}
+ for(let i=impacts.length-1;i>=0;i--){const q=impacts[i],a=assetsFor(q.who==='solver'&&q.o===blue?purple:q.o);q.age+=dt;if(q.who==='solver'&&q.o!==blue){if(q.age>solverLife(q))impacts.splice(i,1);else solverImpact(q,performance.now());continue;}if(q.who==='naoya'){if(q.age>HOLD+BREAK)impacts.splice(i,1);else naoyaImpact(q);continue;}if(q.o===purple){if(q.age>2.4)impacts.splice(i,1);else{if(q.who==='yuta'&&q.age<.9)pureLove(q,1-q.age/.9);purpleImpact(q);}continue;}if(q.age>.72){impacts.splice(i,1);continue;}const f=q.age/.72, size=q.r*(5+f*5);ctx.save();ctx.translate(q.x,q.y);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=Math.min(1,(1-f)*2);const tint={color:cast(q.who).colors[kindOf(q.o)]};fxFrame(skin(a.impact,q.who),Math.min(3,Math.floor(f*4)),size);ctx.strokeStyle=rgba(tint,.65*(1-f));ctx.lineWidth=3*(1-f)+.5;ctx.beginPath();ctx.arc(0,0,q.r*(.5+f*5),0,Math.PI*2);ctx.stroke();for(const p of q.sparks){const r=p.v*q.age;ctx.fillStyle=rgba(tint,1-f);ctx.fillRect(Math.cos(p.a)*r,Math.sin(p.a)*r,2.5,2.5);}ctx.restore();glow({...q,color:tint.color},q.r*(2+f),1-f);}
 }
 
 const domainButton=document.getElementById('domain'),soundButton=document.getElementById('sound'),casterButton=document.getElementById('caster');
@@ -403,5 +410,5 @@ function updateButtons(now){
  if(casterButton.textContent!==cast().name)casterButton.textContent=cast().name;
 }
 let prev=performance.now();function animate(now){const dt=clamp((now-prev)/1000,.001,.05);prev=now;ctx.clearRect(0,0,canvas.width,canvas.height);renderDamage(dt);renderDomain(dt,now);const active=[];for(const o of orbs){if(!mouse&&o.seen>0&&now-o.seen>lostMs()){hide(o);o.armed=false;o.fistReady=false;o.fingerLock=null;o.aim=null;if(now-o.seen>REACQUIRE_MS){o.armed=false;o.wrist=null;o.count=0;o.key='';}}const visible=!!o.target&&(mouse||running);if(visible){if(o.alpha<.01){o.x=o.target.x;o.y=o.target.y;o.vx=o.vy=0;o.charge=0;}o.charge+=dt;const ox=o.x,oy=o.y,s=1-Math.exp(-dt*21);o.x+=(o.target.x-o.x)*s;o.y+=(o.target.y-o.y)*s;const b=1-Math.exp(-dt*14);o.vx+=((o.x-ox)/dt-o.vx)*b;o.vy+=((o.y-oy)/dt-o.vy)*b;o.alpha=Math.min(1,o.alpha+dt*7);const desired=clamp(o.target.size*.65,canvas.width*.03125,canvas.width*.09375);o.radius=(o.radius||desired)+(desired-(o.radius||desired))*(1-Math.exp(-dt*8));active.push(cast().labels[kindOf(o)]+': '+o.target.name);}else{o.alpha=Math.max(0,o.alpha-dt*5);o.vx*=Math.exp(-dt*8);o.vy*=Math.exp(-dt*8);}if(o.alpha>0)glow(o,(o.radius||40)*Math.min(1,.15+o.charge/1.44),o.alpha*(.8+.2*Math.sin(now*.009)));}
- for(const o of orbs){particles(o,dt);if(o.alpha>0)drawOrb(o,(o.radius||40)*(1+.018*Math.sin(now*.009)),now/1000,dt);}if(running&&!purple.target)status.textContent=active.join(' • ')||(lastResult&&now-lastResult<3000?trackingInfo+' — close fist then open palm to summon':'Loading hand tracking…');renderPurple(now,dt);renderFX(dt);for(const o of orbs)sound.hum(kindOf(o),caster==='naoya'?0:o.alpha);sound.hum('purple',purple.target&&caster!=='naoya'?1:0);renderCard(dt);renderDomainTitle();updateButtons(now);requestAnimationFrame(animate);}requestAnimationFrame(animate);
+ for(const o of orbs){particles(o,dt);if(o.alpha>0)drawOrb(o,(o.radius||40)*(1+.018*Math.sin(now*.009)),now/1000,dt);}if(running&&!purple.target)status.textContent=active.join(' • ')||(lastResult&&now-lastResult<3000?trackingInfo+(isSolver()?' — right: fist, then open palm. Left: raise two fingers':' — close fist then open palm to summon'):'Loading hand tracking…');renderPurple(now,dt);renderFX(dt);for(const o of orbs)sound.hum(kindOf(o),caster==='naoya'?0:o.alpha);sound.hum('purple',purple.target&&caster!=='naoya'?1:0);renderCard(dt);renderDomainTitle();updateButtons(now);requestAnimationFrame(animate);}requestAnimationFrame(animate);
 if(!tracker.manualStart)start.click();

@@ -6,7 +6,7 @@ A browser-based, anime-inspired augmented reality experiment that brings gesture
 
 - Real-time two-hand tracking using MediaPipe Hands.
 - Intentional energy summoning through a closed-fist-to-open-palm gesture.
-- Three sorcerers with their own moves and domains: Gojo, Naoya and Yuta.
+- Four characters with their own moves and domains: Gojo, Naoya, Yuta and the Absolute Solver.
 - Synthesised sound effects with no audio files.
 - Fingertip tracking and directional projectile release.
 - Red and Blue fusion into a larger Hollow Purple orb.
@@ -40,7 +40,7 @@ Prop the phone up so both hands are free. Landscape shows more of the camera's w
 
 ## Gesture controls
 
-Every sorcerer uses the same gestures. Switch between them with the button in the bottom left.
+Every character uses similar gestures. Switch between them with the button in the bottom left.
 
 | Gesture | Gojo | Naoya | Yuta |
 | --- | --- | --- | --- |
@@ -50,6 +50,17 @@ Every sorcerer uses the same gestures. Switch between them with the button in th
 | Bring both hands' fingertips together | Hollow Purple | 24 frames: flick to freeze the whole screen | Rika and Pure Love: flick to fire the beam |
 | Cross index and middle fingers and hold, or press **Domain** | Infinite Void | Time Cell Moon Palace | Authentic Mutual Love |
 | Close fist | Dismiss held energy | Dismiss | Dismiss |
+
+**Absolute Solver** (from *Murder Drones*) gives each hand its own job:
+
+| Gesture | Result |
+| --- | --- |
+| Right hand: close fist, then open palm | Load the Solver. Its symbol follows how you move: TRANSLATE, ROTATE or SCALE |
+| Right hand: close fist again | [NULL], a black hole that bends the camera picture |
+| Left hand: raise index and middle fingers together | Red and Blue merge into a purple ball |
+| Touch the ball to the black hole | ERROR, then Hollow [NULL] |
+| Raise one finger and flick it | Throw what you are holding |
+| Press **Domain** | Absolute Solver domain |
 
 Shots are 1.5 times larger inside a domain. Sound starts after your first tap or key press, because browsers block it until then.
 
@@ -64,6 +75,7 @@ Hollow-Purple/
 │   ├── app.js
 │   ├── casters.js
 │   ├── domain.js
+│   ├── solver.js
 │   └── sound.js
 ├── assets/
 │   ├── loop.png
